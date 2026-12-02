@@ -8,6 +8,11 @@ Este repositorio documenta **qué hay en cada pin** y trae el programa con el qu
 prueba todo: un único programa MicroPython en la placa que recibe comandos de texto, y un monitor web
 local para verlo en vivo.
 
+Encima de eso, Cello es un **teléfono de WhatsApp soberano**: un *meowcaller* local, un relay de
+llamadas self-hosted que corre en tu propia computadora, con tu propio número vinculado como
+dispositivo, y un agente de voz (**Corazón**) que usa solo modelos que corren en tu infraestructura.
+Está pensado para una persona con poca movilidad: cuatro botones, una perilla y voz, sin pantalla.
+
 > El pinout no salió de un esquemático: se dedujo sondeando la placa (ver [Cómo se encontró cada cosa](#cómo-se-encontró-cada-cosa)).
 > Lo marcado como *por confirmar* todavía no está verificado.
 
@@ -133,9 +138,83 @@ Algunos comandos:
 | `nfc info\|read\|dump\|write <texto>\|url <url>\|apdu <hex>\|raw <hex>` | Lector NFC |
 | `wifi <red> <clave>` · `stream 1` | Wi-Fi y micrófono en vivo en `http://<ip>:8080/mic.wav` (WAV sin fin, 16 kHz mono) |
 
+## Interfaz: perilla, botones y voz
+
+Sin pantalla: **la perilla elige, los botones de color hacen, un solo LED marca la opción y todo se anuncia por voz.**
+
+- **Girar la perilla** recorre las opciones una por una (el LED encendido marca la elegida); al pasar de la cuarta,
+  cambia de función y la anuncia: *Llamadas*, *Agente*, y páginas de *Frases* (Básico, Necesidades, Salud...).
+- **Pulsar un botón de color** hace esa opción: en *Llamadas* anuncia «Llamar a mamá» y un segundo toque confirma;
+  en *Frases* dice la frase al instante.
+- **Pulsar la perilla** es el **botón IA**: habla con Corazón desde cualquier función.
+- En una llamada: verde contesta, rojo cuelga.
+
+Todos los audios (frases, nombres, avisos) se generan con TTS propio y se guardan en la SD de Cello, que los
+reproduce sin red. Las frases se cambian con `frases.json`; los contactos de los botones con la página de llamadas.
+
+## Llamadas de WhatsApp: relay local y self-hosted
+
+```
+ tu teléfono / WhatsApp ── servidores de WhatsApp ── cello-puente (Rust, en tu computadora)
+                                                         │ TCP 127.0.0.1:8186, PCM 16 kHz
+                                                     llamada.py ── Wi-Fi ── Cello (mic :8080, parlante :8081)
+```
+
+- `puente/`: puente en Rust sobre [whatsapp-rust](https://github.com/jlucaso1/whatsapp-rust) (VoIP nativo).
+  Tu número se vincula como dispositivo con un QR; las llamadas no pasan por ningún servicio de terceros
+  aparte del propio WhatsApp. Compilar: clona whatsapp-rust (probado en `4ad6d76205c815f65953dfeb5f4bf0c59ce555bc`)
+  junto a `puente/` como `../whatsapp-rust` y corre `cargo build --release` (toolchain en `rust-toolchain.toml`);
+  copia el binario a `bin/cello-puente`.
+- `llamada.py`: une el puente con el micrófono y el parlante de Cello, toca el timbre, maneja botones, perilla y
+  LEDs, y sirve la página de control en `http://127.0.0.1:8766` (QR, contactos por botón, marcar, colgar).
+- `./llamadas` arranca todo (monitor, servicio de voz, puente); `./llamadas --parar`; `./llamadas --desvincular`
+  borra la sesión local de WhatsApp.
+- Protocolo puente ↔ voz: una línea JSON por llamada y luego cuadros crudos de 960 muestras (60 ms, PCM16 LE 16 kHz);
+  de vuelta `[tipo u8][largo u32 LE][datos]` con `A` audio, `F` vaciar, `H` colgar, `S` contestar.
+
+## Corazón: el agente de voz
+
+Pulsa la perilla y habla. Corazón escucha (LED verde), piensa (el LED amarillo **late como un corazón**) y responde
+(azul) por el parlante; sigue escuchando hasta que haya silencio, y el rojo lo corta.
+
+- **Harness propio y mínimo** (en `llamada.py`, sin frameworks): ASR → LLM con herramientas por la API
+  `chat/completions` estilo OpenAI → TTS. Probado con Qwen3.6-35B-A3B en llama.cpp y voz Kokoro, todo self-hosted.
+- **Herramientas:** buscar contactos, llamar por WhatsApp, leer un chat, enviar un mensaje, y `recordar` datos
+  de la persona (gustos, familia, rutinas) en `corazon-memoria.md`, que vuelve a leer en cada conversación.
+- **Lo que no se le deja al modelo:** llamar y enviar siempre se anuncian y esperan el botón verde, y solo se aceptan
+  números que salieron de una búsqueda de contactos (el modelo no puede inventar un número).
+- **Carácter:** cálido, paciente, trata a la persona como un adulto capaz, reconoce cómo se siente antes de resolver,
+  y ante dolor o urgencia ofrece de inmediato llamar a la familia.
+
+## Configuración
+
+Copia `cello.env.example` como `cello.env` (no se sube): nombre de la persona, URLs y claves de TTS, ASR y LLM, y
+opcionalmente una CLI de WhatsApp para contactos y mensajes. Los contactos de los botones viven en `contactos.json`
+(tampoco se sube).
+
+## Programa en la tarjeta SD
+
+`main.py` (en la flash) es solo un cargador: al encender lee el programa desde **`/sd/prog/cello.py`**.
+Usa la copia de la flash si no hay tarjeta, si el programa de la SD falla (se reinicia solo con el de la flash),
+o si mantienes el **botón rojo** apretado al encender (modo seguro). El resultado del último arranque queda en `prog`.
+
+| En esta computadora | Qué hace |
+|---|---|
+| `./cello --sd` | escribe `device/cello.py` y `device/apps/*.py` en la SD: en el lector de la computadora si la tarjeta está ahí, o por USB si está en Cello (verifica sha256 y recarga) |
+| `./cello --app archivo.py [args]` | sube un programa a `apps/` de la SD y lo ejecuta en Cello |
+| `./cello --subir` | copia de respaldo en la flash (`main.py` + `cello.py`) y luego también a la SD |
+
+| En Cello | Qué hace |
+|---|---|
+| `prog` | de dónde corre el programa (sd/flash), tamaño, sha y cómo fue el último arranque |
+| `recargar` | vuelve a leer el programa de la SD sin desconectar el USB |
+| `run <app> [args]` | ejecuta `apps/<app>.py` (o cualquier `.py` de la SD) con todo Cello a mano: `c_led`, `c_tone`, `c_play`, `ARGS`... |
+| `mkdir`, `mv`, `sha` | carpetas, renombrar y verificar archivos de la SD |
+
 ## Avisos
 
-- El micrófono y el parlante están en el mismo aparato y no hay cancelación de eco.
+- El micrófono y el parlante están en el mismo aparato y no hay cancelación de eco: durante una llamada el
+  micrófono se baja mientras habla la otra persona (conversación por turnos).
 - No se deben poner interrupciones en pines desconocidos: un pin ruidoso puede colgar la placa. El monitor
   muestrea por sondeo.
 - `wifi <red> <clave>` guarda la clave en texto plano en la flash de la placa (`cello.json`).

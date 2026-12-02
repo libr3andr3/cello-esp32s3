@@ -2,7 +2,8 @@
 # Envía comandos al programa de pruebas de Cello por USB serie.
 #   ./cello <comando...>      un comando       ./cello      modo interactivo
 import serial, sys, time, os
-PORT = os.environ.get("CELLO_PORT", "/dev/ttyACM0")
+import glob
+PORT = os.environ.get("CELLO_PORT") or (sorted(glob.glob("/dev/serial/by-id/usb-Espressif*")) or sorted(glob.glob("/dev/ttyACM*")) or ["/dev/ttyACM0"])[0]
 TOUT = float(os.environ.get("CELLO_TIMEOUT", "120"))
 
 def send(s, line):

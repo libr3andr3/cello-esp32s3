@@ -1,0 +1,27 @@
+[package]
+name = "cello-puente"
+version = "0.1.0"
+edition = "2024"
+description = "Puente WhatsApp de Cello: llamadas de voz por el micrófono y parlante del ESP32"
+publish = false
+
+[dependencies]
+whatsapp-rust = { path = "../whatsapp-rust", features = ["voip-mlow", "voip-relay-native"] }
+wacore = { path = "../whatsapp-rust/wacore", features = ["voip"] }
+async-channel = "2"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "time", "fs", "net", "io-util"] }
+ureq = "3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+log = "0.4"
+env_logger = "0.11"
+
+# Igual que el workspace de whatsapp-rust (los [patch] no se heredan).
+[patch.crates-io]
+wasmtime-internal-cache = { path = "../whatsapp-rust/vendor/wasmtime-internal-cache" }
+
+[profile.release]
+debug = false
+strip = true
+
+[workspace]

@@ -1,0 +1,17 @@
+#!/bin/bash
+# Llamadas de WhatsApp por Cello.   ./llamadas (arrancar)  |  ./llamadas --parar  |  ./llamadas --desvincular
+cd "$(dirname "$0")"
+case "$1" in
+  --parar) pkill -f "bin/[c]ello-puente"; pkill -f "[p]ython3 llamada.py"; echo "llamadas detenidas"; exit ;;
+  --desvincular) pkill -f "bin/[c]ello-puente"; rm -rf wa-data; echo "sesión local borrada (quita también el dispositivo en WhatsApp → Dispositivos vinculados)"; exit ;;
+esac
+curl -s -m 1 -o /dev/null http://127.0.0.1:8765/state || ./cello --monitor >/dev/null 2>&1
+mkdir -p wa-data && chmod 700 wa-data
+[ -f cello.env ] && { set -a; . ./cello.env; set +a; }     # configuración local (no se sube)
+# túnel opcional al reconocimiento de voz (ASR) para Corazón, el agente de voz
+if [ -n "$ASR_TUNEL" ]; then
+  curl -s -m 2 -o /dev/null http://127.0.0.1:18201/ || ssh -f -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 -L 127.0.0.1:18201:127.0.0.1:8201 "$ASR_TUNEL"
+fi
+pgrep -f "[p]ython3 llamada.py" >/dev/null || { setsid nohup uv run -q --with segno python3 llamada.py > llamada.log 2>&1 & sleep 2; }
+pgrep -f "bin/[c]ello-puente" >/dev/null || { DATA_DIR=wa-data VOZ_ADDR=127.0.0.1:8186 SOLO_LLAMADAS=1 setsid nohup bin/cello-puente > puente.log 2>&1 & }
+echo "Llamadas: http://127.0.0.1:8766"; command -v xdg-open >/dev/null && xdg-open http://127.0.0.1:8766 >/dev/null 2>&1 &

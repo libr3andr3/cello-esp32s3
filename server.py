@@ -7,7 +7,15 @@ from urllib.parse import urlparse, parse_qs, quote
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
 DIR = os.path.dirname(os.path.abspath(__file__))
-PORT = os.environ.get("CELLO_PORT", "/dev/ttyACM0")
+PORT = os.environ.get("CELLO_PORT", "")      # vacío: se busca la placa (Espressif) cada vez que se abre
+
+
+def puerto():
+    import glob
+    if PORT:
+        return PORT
+    p = sorted(glob.glob("/dev/serial/by-id/usb-Espressif*")) or sorted(glob.glob("/dev/ttyACM*")) or ["/dev/ttyACM0"]
+    return p[0]
 HTTP = int(os.environ.get("CELLO_HTTP", "8765"))
 RULES = os.path.join(DIR, "reglas.txt")
 PROG = os.path.join(DIR, "progreso.json")
@@ -30,10 +38,11 @@ def add(kind, text):
 
 def open_port():
     global ser
-    if not os.access(PORT, os.W_OK):
-        subprocess.run(["sudo", "-n", "setfacl", "-m", "u:%s:rw" % os.environ.get("USER", "libre"), PORT],
+    p = puerto()
+    if not os.access(p, os.W_OK):
+        subprocess.run(["sudo", "-n", "setfacl", "-m", "u:%s:rw" % os.environ.get("USER", "libre"), os.path.realpath(p)],
                        capture_output=True)
-    ser = serial.Serial(PORT, 115200, timeout=0.05, write_timeout=2)
+    ser = serial.Serial(p, 115200, timeout=0.05, write_timeout=2)
 
 
 def run(line, timeout=120):
@@ -135,6 +144,11 @@ def poller():
             time.sleep(0.2); continue
         misses = 0
         link.update(ok=True, t=time.time(), err="")
+        en_llamada = bool(st.get("llamada"))
+        if en_llamada and state:
+            st = dict(state, **st)        # en llamada la placa manda un estado mínimo: se completa con el último
+        elif en_llamada:
+            time.sleep(0.25); continue
         state = st
         if prev is not None:
             names = st["cfg"]["btn_names"]
@@ -160,7 +174,7 @@ def poller():
                 if p and cnt != p[1]:
                     fire("gpio" + n)
         prev = st
-        time.sleep(0.06)
+        time.sleep(0.25 if en_llamada else 0.06)   # en llamada se sondea despacio: el audio manda
 
 
 class H(BaseHTTPRequestHandler):

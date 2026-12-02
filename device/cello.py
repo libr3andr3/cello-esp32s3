@@ -128,7 +128,7 @@ def mic():
     global _mic
     if _mic is None:
         _mic = I2S(0, sck=Pin(PINS["mic_sck"]), ws=Pin(PINS["mic_ws"]), sd=Pin(PINS["mic_sd"]),
-                   mode=I2S.RX, bits=32, format=I2S.MONO, rate=RATE, ibuf=32000)
+                   mode=I2S.RX, bits=32, format=I2S.MONO, rate=RATE, ibuf=64000)
         time.sleep_ms(150)
     return _mic
 
@@ -225,6 +225,8 @@ _sd = None
 
 def sd_mount():
     global _sd
+    if _sd is None and "sd" in os.listdir("/"):
+        _sd = True                 # ya la montó main.py al arrancar (para leer el programa desde la SD)
     if _sd is None:
         cs, sck, mosi, miso = need("sd_cs", "sd_sck", "sd_mosi", "sd_miso")
         _sd = machine.SDCard(slot=2, sck=Pin(sck), miso=Pin(miso), mosi=Pin(mosi), cs=Pin(cs), freq=20000000)
@@ -404,7 +406,7 @@ def c_help(a):
   nfc info|read|dump|write <texto>|url <url>|apdu <hex>|raw <hex>|poll <0|1>|off     lector NFC PN532
   wifi scan | wifi <ssid> <clave> | wifi off | ble scan | ble adv
   ls [dir] | rm <archivo> | fput/fget          archivos en la SD
-  stream <0|1>                 micrófono en vivo por Wi-Fi: http://<ip>:8080/mic.wav
+  stream <0|1>                 audio en vivo por Wi-Fi: micrófono en http://<ip>:8080/mic.wav, parlante en TCP <ip>:8081 (PCM 16 kHz mono)
   miclive <0|1>                nivel de micrófono en el estado en vivo
   state                        estado en vivo (JSON)        enc [0]   contador del encoder
   all                          autoprueba de todo lo que no necesita ojos
@@ -963,7 +965,38 @@ def enc_start():
         Pin(PINS["enc_sw"], Pin.IN, Pin.PULL_UP)
 
 
+# Pulsaciones retenidas: se cuentan en la placa cada 25 ms, así no se pierde ninguna
+# aunque quien consulta el estado lo haga despacio (durante una llamada).
+_bp = [0, 0, 0, 0, 0, 0, 0, 0]
+_bl = [0, 0, 0, 0, 0, 0, 0, 0]
+_bt = [0]
+
+
+def btn_tick():
+    now = time.ticks_ms()
+    if time.ticks_diff(now, _bt[0]) < 25:
+        return
+    _bt[0] = now
+    try:
+        v = xread(CFG["btn_addr"])
+    except OSError:
+        return
+    i = 0
+    for b in CFG["btn_bits"]:
+        on = 1 if ((v >> b) & 1) == CFG["btn_active"] else 0
+        if on and not _bl[i]:
+            _bp[i] += 1
+        _bl[i] = on
+        i += 1
+
+
 def c_state(a):
+    n = len(CFG["btn_bits"])
+    if _st["cli"] or _sp["cli"]:
+        # En llamada: respuesta mínima para no robarle tiempo al audio.
+        print('{"llamada": 1, "btn": %s, "bp": %s, "oyente": %s, "parlante_red": %s}' % (
+            json.dumps(_bl[:n]), json.dumps(_bp[:n]), "true" if _st["cli"] else "false", "true" if _sp["cli"] else "false"))
+        return
     xs = {}
     for ad in (0x20, 0x22):
         k = hex(ad)
@@ -987,8 +1020,9 @@ def c_state(a):
          "enc": _enc[0],
          "encsw": (1 - Pin(PINS["enc_sw"]).value()) if PINS.get("enc_sw") is not None else None,
          "pins": PINS, "cfg": {k: v for k, v in CFG.items() if k != "wifi"}, "mem": gc.mem_free(),
-         "ip": _st["ip"], "stream": _st["srv"] is not None, "oyente": _st["cli"] is not None,
-         "nfc": {"poll": _nfc["poll"], "uid": _nfc["uid"], "tipo": _nfc["info"]}}
+         "ip": _st["ip"], "stream": _st["srv"] is not None, "oyente": _st["cli"] is not None, "parlante_red": _sp["cli"] is not None,
+         "nfc": {"poll": _nfc["poll"], "uid": _nfc["uid"], "tipo": _nfc["info"]},
+         "bp": _bp[:n], "llamada": 0}
     if _miclive[0] and _st["cli"] is None:
         raw = mic_raw(480)
         o = bytearray(960)
@@ -1095,6 +1129,50 @@ def stream_pump():
             break
 
 
+# Entrada de audio para el parlante: quien se conecte al puerto 8081 y mande PCM crudo
+# (16 kHz, mono, 16 bits) suena por el parlante. Con el stream del micrófono da audio en los dos sentidos.
+_sp = {"srv": None, "cli": None, "odd": b""}
+_spbuf = bytearray(4096)
+
+
+def spk_close():
+    if _sp["cli"]:
+        try:
+            _sp["cli"].close()
+        except OSError:
+            pass
+    _sp["cli"] = None
+
+
+def spk_pump():
+    srv = _sp["srv"]
+    if srv is None:
+        return
+    c = _sp["cli"]
+    if c is None:
+        try:
+            c, addr = srv.accept()
+        except OSError:
+            return
+        c.setblocking(False)
+        _sp["cli"] = c; _sp["odd"] = b""
+        spk(RATE, 1)
+        return
+    try:
+        n = c.readinto(_spbuf)
+    except OSError as e:
+        n = None if e.errno == 11 else 0
+    if n is None:
+        return
+    if n == 0:
+        spk_close(); return
+    d = _sp["odd"] + bytes(memoryview(_spbuf)[:n]) if (_sp["odd"] or n & 1) else memoryview(_spbuf)[:n]
+    k = len(d) & ~1
+    _sp["odd"] = bytes(d[k:]) if k != len(d) else b""
+    if k:
+        spk(RATE, 1).write(d[:k])
+
+
 def c_stream(a):
     on = int(a[0]) if a else 1
     if on:
@@ -1107,12 +1185,18 @@ def c_stream(a):
             sk.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             sk.bind(("0.0.0.0", 8080)); sk.listen(1); sk.setblocking(False)
             _st["srv"] = sk
+            sp = socket.socket()
+            sp.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            sp.bind(("0.0.0.0", 8081)); sp.listen(1); sp.setblocking(False)
+            _sp["srv"] = sp
         mic()
         out("micrófono en vivo: http://%s:8080/mic.wav" % ip)
     else:
-        stream_close()
+        stream_close(); spk_close()
         if _st["srv"]:
             _st["srv"].close(); _st["srv"] = None
+        if _sp["srv"]:
+            _sp["srv"].close(); _sp["srv"] = None
         out("stream detenido")
     if CFG.get("stream") != on:
         CFG["stream"] = on; save()
@@ -1156,6 +1240,86 @@ def c_rm(a):
     sd_mount(); os.remove(_fn(a[0])); out("borrado", a[0])
 
 
+def c_mkdir(a):     # mkdir <carpeta>
+    sd_mount()
+    try:
+        os.mkdir(_fn(a[0])); out("creada", a[0])
+    except OSError as e:
+        if e.args[0] != 17:
+            raise
+        out("ya existe", a[0])
+
+
+def c_mv(a):        # mv <de> <a>   (reemplaza el destino)
+    sd_mount()
+    try:
+        os.remove(_fn(a[1]))
+    except OSError:
+        pass
+    os.rename(_fn(a[0]), _fn(a[1])); out("movido", a[0], "->", a[1])
+
+
+def _sha(fn):
+    import hashlib, binascii
+    h = hashlib.sha256()
+    with open(fn, "rb") as f:
+        while True:
+            b = f.read(2048)
+            if not b:
+                break
+            h.update(b)
+    return binascii.hexlify(h.digest()).decode()
+
+
+def c_sha(a):       # sha <archivo>: sha256, para verificar lo que se subió
+    sd_mount(); out(_sha(_fn(a[0])))
+
+
+# ---------------------------------------------------------------- programa en la SD
+# main.py (en la flash) carga este programa desde /sd/prog/cello.py si existe; si no hay SD, si falla,
+# o si se mantiene el botón ROJO al encender, usa la copia de la flash.
+ORIGEN = "sd" if __file__.startswith("/sd") else "flash"
+
+
+def c_prog(a):      # prog: de dónde se cargó el programa y cómo fue el último arranque
+    try:
+        arr = open("/arranque.txt").read().strip()
+    except OSError:
+        arr = ""
+    out(json.dumps({"origen": ORIGEN, "archivo": __file__, "bytes": os.stat(__file__)[6],
+                    "sha": _sha(__file__)[:12], "arranque": arr}))
+
+
+def c_recargar(a):  # recargar: reinicia el programa (vuelve a leerlo de la SD) sin desconectar el USB
+    for d in (_st, _sp):
+        for k in ("cli", "srv"):
+            try:
+                d[k].close()
+            except Exception:
+                pass
+            d[k] = None
+    out("recargando el programa..."); print("OK")
+    time.sleep_ms(150)
+    machine.soft_reset()
+
+
+def c_run(a):       # run <archivo.py> [args]: ejecuta un programa de la SD con todo Cello a mano (cmd, led, play...)
+    sd_mount()
+    fn = _fn(a[0])
+    if not fn.endswith(".py"):
+        fn += ".py"
+    try:
+        os.stat(fn)
+    except OSError:
+        fn2 = _fn("apps/" + a[0] + ("" if a[0].endswith(".py") else ".py"))
+        os.stat(fn2); fn = fn2
+    g = dict(globals()); g["ARGS"] = a[1:]; g["__name__"] = "app"
+    with open(fn) as f:
+        src = f.read()
+    out("ejecutando", fn)
+    exec(src, g)
+
+
 CMDS = {k[2:]: v for k, v in globals().items() if k.startswith("c_")}
 
 
@@ -1195,12 +1359,15 @@ def loop():
     pl = select.poll()
     pl.register(sys.stdin, select.POLLIN)
     while True:
-        if pl.poll(0 if _st["cli"] else 2):
+        if pl.poll(0 if (_st["cli"] or _sp["cli"]) else 2):
             line = sys.stdin.readline()
             if line:
                 cmd(line.strip())
         else:
-            mon_sample()
+            btn_tick()
+            if not (_st["cli"] or _sp["cli"]):
+                mon_sample()
             stream_pump()
-            if _nfc["poll"]:
+            spk_pump()
+            if _nfc["poll"] and not (_st["cli"] or _sp["cli"]):   # el sondeo NFC cortaría el audio en vivo
                 nfc_tick()
