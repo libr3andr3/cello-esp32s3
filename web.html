@@ -1,0 +1,383 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cello · monitor</title>
+<style>
+  :root { --bg:#12151a; --panel:#1b2028; --line:#2c333f; --tx:#e6e9ee; --mut:#8a94a6; --ok:#3ecf8e; --warn:#f0b429; --bad:#ef5b5b; --acc:#5aa9ff; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--tx); font:14px/1.45 system-ui, sans-serif; }
+  header { display:flex; align-items:center; gap:14px; padding:12px 20px; border-bottom:1px solid var(--line); position:sticky; top:0; background:var(--bg); z-index:2; }
+  h1 { font-size:17px; margin:0; letter-spacing:.02em; }
+  h2 { font-size:12px; text-transform:uppercase; letter-spacing:.09em; color:var(--mut); margin:0 0 10px; font-weight:600; }
+  .pill { padding:2px 10px; border-radius:99px; font-size:12px; border:1px solid var(--line); color:var(--mut); }
+  .pill.on { color:var(--ok); border-color:var(--ok); } .pill.off { color:var(--bad); border-color:var(--bad); }
+  main { display:grid; grid-template-columns: repeat(12, 1fr); gap:14px; padding:14px 20px 40px; max-width:1500px; margin:auto; }
+  section { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px; min-width:0; }
+  .c4{grid-column:span 4}.c5{grid-column:span 5}.c6{grid-column:span 6}.c7{grid-column:span 7}.c8{grid-column:span 8}.c12{grid-column:span 12}
+  @media (max-width:1000px){ .c4,.c5,.c6,.c7,.c8{grid-column:span 12} }
+  .btns { display:flex; gap:16px; flex-wrap:wrap; }
+  .btn { width:86px; text-align:center; }
+  .cap { width:74px; height:74px; border-radius:50%; margin:0 auto 6px; border:3px solid var(--line); background:#232a35; transition:all .06s; display:grid; place-items:center; color:var(--mut); font-size:12px; }
+  .cap.on { transform:scale(.93); box-shadow:0 0 22px var(--c); background:var(--c); color:#000; border-color:var(--c); font-weight:700; }
+  .led { width:22px; height:22px; border-radius:50%; margin:6px auto 0; border:2px solid var(--line); cursor:pointer; background:#232a35; }
+  .led.on { background:var(--c); box-shadow:0 0 12px var(--c); border-color:var(--c); }
+  .enc { display:flex; align-items:center; gap:14px; margin-top:14px; padding-top:12px; border-top:1px solid var(--line); }
+  .knob { width:54px; height:54px; border-radius:50%; border:3px solid var(--line); position:relative; background:#232a35; }
+  .knob::after { content:""; position:absolute; left:50%; top:4px; width:3px; height:14px; background:var(--acc); margin-left:-1.5px; border-radius:2px; }
+  .knob.on { border-color:var(--acc); }
+  .bits { display:flex; gap:5px; align-items:center; margin:6px 0; flex-wrap:wrap; }
+  .bits b { width:54px; font-family:ui-monospace,monospace; }
+  .bit { width:44px; padding:4px 0; text-align:center; border-radius:6px; border:1px solid var(--line); cursor:pointer; font:12px ui-monospace,monospace; background:#232a35; user-select:none; }
+  .bit small { display:block; color:var(--mut); font-size:10px; }
+  .bit.hi { background:#24402f; border-color:var(--ok); } .bit.drv { outline:2px solid var(--warn); outline-offset:1px; }
+  .bit.tag { border-style:dashed; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(104px,1fr)); gap:6px; }
+  .pin { border:1px solid var(--line); border-radius:7px; padding:6px 8px; background:#232a35; font:12px ui-monospace,monospace; cursor:pointer; user-select:none; min-height:54px; }
+  .pin .n { font-weight:700; font-size:13px; } .pin .f { color:var(--mut); font-size:11px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .pin.hi .n::after { content:" ●"; color:var(--ok); } .pin.lo .n::after { content:" ○"; color:var(--mut); }
+  .pin.map { background:#1d2836; border-color:#34506e; cursor:default; } .pin.res { opacity:.55; cursor:default; }
+  .pin.out1 { background:#4a3a10; border-color:var(--warn); } .pin.out0 { background:#2a2440; border-color:#8d7bd8; }
+  .pin.flash { animation:fl .5s; } @keyframes fl { from { background:var(--acc); } }
+  table { width:100%; border-collapse:collapse; } td,th { text-align:left; padding:5px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { color:var(--mut); font-weight:600; font-size:12px; }
+  .st { font-size:11px; padding:1px 8px; border-radius:99px; white-space:nowrap; }
+  .st.ok { background:#173a2a; color:var(--ok); } .st.pend { background:#3d3210; color:var(--warn); } .st.falla { background:#40191b; color:var(--bad); }
+  #log { height:260px; overflow:auto; background:#0d1014; border-radius:7px; padding:8px; font:12px/1.5 ui-monospace,monospace; white-space:pre-wrap; }
+  #log .cmd { color:var(--acc); } #log .err { color:var(--bad); } #log .evento { color:var(--ok); } #log .regla { color:var(--warn); } #log .t { color:#566; }
+  input, textarea, button { font:13px ui-monospace,monospace; background:#0d1014; color:var(--tx); border:1px solid var(--line); border-radius:7px; padding:7px 9px; }
+  button { cursor:pointer; background:#263040; } button:hover { border-color:var(--acc); }
+  .row { display:flex; gap:8px; margin-top:8px; flex-wrap:wrap; } .row input { flex:1; min-width:120px; }
+  textarea { width:100%; height:150px; resize:vertical; }
+  .hint { color:var(--mut); font-size:12px; margin:6px 0 0; }
+  code { background:#0d1014; padding:1px 5px; border-radius:4px; }
+  .wiz { border:1px solid var(--acc); }
+  #wbox { min-height:120px; display:flex; gap:18px; align-items:center; flex-wrap:wrap; }
+  #wsw { width:110px; height:110px; border-radius:16px; border:2px solid var(--line); display:grid; place-items:center; font-size:34px; font-weight:800; color:#000; background:#232a35; flex:none; }
+  #wmsg { font-size:19px; line-height:1.35; flex:1; min-width:260px; } #wmsg small { display:block; font-size:13px; color:var(--mut); margin-top:6px; }
+  #wopts button { font-size:15px; padding:9px 16px; }
+  .big button { font-size:14px; padding:9px 14px; }
+  canvas { width:100%; height:70px; background:#0d1014; border-radius:7px; display:block; }
+  .files td { padding:3px 8px; } .files button { padding:2px 8px; font-size:12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Cello · monitor de hardware</h1>
+  <span id="link" class="pill off">sin conexión</span>
+  <span id="mem" class="pill"></span>
+  <span class="pill">ESP32-S3 · MicroPython</span>
+</header>
+<main>
+  <section class="c12 wiz">
+    <h2>Asistente de calibración — sigue las instrucciones</h2>
+    <div id="wbox"><div id="wsw">?</div><div id="wmsg">Elige un paso. Yo te voy diciendo qué hacer y qué mirar.<small>Orden sugerido: 1 → 2 → 3 → 4. Puedes repetir cualquiera.</small></div><div id="wopts" class="row"></div></div>
+    <div class="row big">
+      <button onclick="wiz(wColores)">1 · Colores de los botones</button>
+      <button onclick="wiz(wLeds)">2 · LEDs (y láser en expansor)</button>
+      <button onclick="wiz(wEncoder)">3 · Encoder</button>
+      <button onclick="wiz(wLaser)">4 · Láser (GPIO)</button>
+      <button onclick="wstop=true">Cancelar</button>
+      <input id="colores" value="verde, rojo, azul, amarillo" title="colores de los botones" style="flex:0 1 260px">
+    </div>
+  </section>
+  <section class="c5">
+    <h2>Botones y LEDs en vivo</h2>
+    <div class="btns" id="btns"></div>
+    <div class="enc">
+      <div class="knob" id="knob"></div>
+      <div><div>Encoder: <b id="encv">0</b> <span id="encst" class="hint"></span></div>
+      <div class="hint">Gíralo y mira qué GPIO parpadean abajo; luego <code>set enc_a N</code>, <code>set enc_b N</code>, <code>set enc_sw N</code>.</div></div>
+    </div>
+  </section>
+  <section class="c7">
+    <h2>Expansores I2C (clic en un bit = forzarlo a 0 / soltarlo a 1)</h2>
+    <div id="exp"></div>
+    <p class="hint">Verde = el pin lee 1. Borde amarillo = lo estamos forzando a 0 (un LED activo en bajo se encendería). Los bits de botón están marcados con línea punteada.</p>
+  </section>
+  <section class="c12">
+    <h2>Todos los GPIO (clic: entrada → salida 1 → salida 0 → entrada)</h2>
+    <div class="grid" id="gpio"></div>
+    <p class="hint">● lee 1, ○ lee 0. El número pequeño cuenta cambios detectados por interrupción: un pin que parpadea en azul está recibiendo señal (encoder, botón, etc.). Azul oscuro = ya mapeado. Para buscar el láser: pon un pin en salida 1 y mira.</p>
+  </section>
+  <section class="c6">
+    <h2>Progreso del mapeo</h2>
+    <table id="prog"><thead><tr><th>Componente</th><th>Pines</th><th>Estado</th><th>Nota</th></tr></thead><tbody></tbody></table>
+  </section>
+  <section class="c6">
+    <h2>Consola</h2>
+    <div id="log"></div>
+    <div class="row"><input id="cmd" placeholder="comando (help, tone 880 300, play Yes.wav, nfc read, sd, all...)" autocomplete="off"><button id="go">Enviar</button></div>
+    <div class="row" id="quick"></div>
+  </section>
+  <section class="c12">
+    <h2>NFC (PN532) y láser</h2>
+    <div style="display:flex;gap:18px;align-items:center;flex-wrap:wrap">
+      <div id="nfcbox" style="flex:1;min-width:280px;padding:12px 14px;border-radius:9px;border:2px solid var(--line);background:#232a35">
+        <div id="nfcst" style="font-size:17px">Detección en vivo apagada</div><div class="hint" id="nfctipo">Actívala y acerca una tarjeta, llavero o el teléfono al lector.</div></div>
+      <div class="row" style="margin:0;flex:2">
+        <button id="nfcp">Activar detección en vivo</button><button onclick="cmd('nfc read 5')">Leer tarjeta</button><button onclick="cmd('nfc dump')">Volcar memoria</button><button onclick="cmd('nfc info')">Estado del lector</button>
+        <input id="nfctxt" placeholder="texto o https://… para grabar en una etiqueta NTAG" style="min-width:260px"><button onclick="nfcw()">Grabar en etiqueta</button>
+        <button id="laserb" style="border-color:var(--bad)">Láser: encender</button>
+      </div>
+    </div>
+    <p class="hint">Comandos: <code>nfc raw &lt;hex&gt;</code> manda un comando PN532 tal cual · <code>nfc apdu &lt;hex&gt;</code> habla con tarjetas ISO 14443-4 · reglas: <code>nfc: play Yes.wav</code>, <code>nfc:04a1b2c3: tone 990 200</code>, <code>nfc-: tone 300 100</code>.</p>
+  </section>
+  <section class="c6">
+    <h2>Micrófono en vivo</h2>
+    <p class="hint" id="liveurl" style="margin:0 0 8px"></p>
+    <canvas id="micc" width="600" height="70"></canvas>
+    <div class="row"><button id="liveb" style="border-color:var(--ok)">🔊 Escuchar en vivo (Wi-Fi)</button><span class="hint" id="livest"></span></div>
+    <div class="row"><button id="micb">Nivel por USB</button><button onclick="grabar()">Grabar 4 s y escuchar aquí</button><button onclick="cmd('echo 3')">Eco por el parlante (3 s)</button><span class="hint" id="micv"></span></div>
+    <audio id="aud" controls style="width:100%;margin-top:8px;display:none"></audio>
+  </section>
+  <section class="c6">
+    <h2>Archivos en la tarjeta SD</h2>
+    <div class="row" style="margin:0 0 8px"><input type="file" id="up" multiple><button onclick="subir()">Enviar a la SD</button><button onclick="archivos()">Actualizar lista</button><span class="hint" id="upst"></span></div>
+    <div style="max-height:230px;overflow:auto"><table class="files" id="files"><tbody></tbody></table></div>
+    <p class="hint">WAV de 16 bits (mono o estéreo) se reproducen en el parlante con ▶. La subida va por USB serie: unos 20–40 KB/s.</p>
+  </section>
+  <section class="c12">
+    <h2>Reglas programables</h2>
+    <textarea id="rules" spellcheck="false"></textarea>
+    <div class="row"><button id="saver">Guardar reglas</button><span class="hint" id="rst"></span></div>
+    <p class="hint">Una por línea: <code>disparador: comando; comando</code>. Disparadores: nombre del botón (al pulsar), <code>nombre-</code> (al soltar), <code>enc+</code>, <code>enc-</code>, <code>encsw</code>, <code>gpioN</code>. Ejemplo: <code>verde: play Yes.wav</code> · <code>rojo: tone 300 400; led rojo 1</code></p>
+  </section>
+</main>
+<script>
+const $ = s => document.querySelector(s);
+const CSS = {verde:'#3ecf8e', rojo:'#ef5b5b', azul:'#5aa9ff', amarillo:'#f5d547', blanco:'#f2f2f2', naranja:'#ff9f43', morado:'#a78bfa', negro:'#667'};
+const RES = {0:'BOOT',19:'USB D-',20:'USB D+',43:'UART TX',44:'UART RX',45:'strap',46:'strap'};
+const ALL = [...Array(22).keys(), ...Array.from({length:16},(_,i)=>33+i)];
+let since = 0, last = {}, rulesDirty = false, rulesLoaded = false;
+async function cmd(c){ await fetch('/cmd',{method:'POST',body:c}); }
+function el(tag, cls, html){ const e=document.createElement(tag); if(cls)e.className=cls; if(html!==undefined)e.innerHTML=html; return e; }
+
+function render(d){
+  const s = d.state || {}, ok = d.link.ok;
+  $('#link').className = 'pill ' + (ok?'on':'off'); $('#link').textContent = ok ? 'placa conectada' : ('sin conexión ' + (d.link.err||''));
+  if(!s.pins) return;
+  if(S.btn) s.btn.forEach((v,i)=>{ if(v&&!S.btn[i]){ pressSeq++; pressIdx=i; } });
+  S = s; drawMic(s); liveInfo(s); nfcInfo(s);
+  $('#mem').textContent = 'RAM libre ' + Math.round(s.mem/1024) + ' KB';
+  // botones
+  const names = s.cfg.btn_names, leds = s.cfg.leds, B = $('#btns'); B.innerHTML='';
+  names.forEach((n,i)=>{
+    const w = el('div','btn'); const c = el('div','cap'+(s.btn[i]?' on':''), n); c.style.setProperty('--c', CSS[n]||'#5aa9ff');
+    w.append(c, el('div','hint','bit '+s.cfg.btn_bits[i]));
+    const L = leds.find(l=>l[2]===n);
+    if(L){ const x=s.x['0x'+L[0].toString(16)]; const on = x && !((x[1]>>L[1])&1);
+      const le = el('div','led'+(on?' on':'')); le.style.setProperty('--c', CSS[n]||'#5aa9ff'); le.title='LED '+n; le.onclick=()=>cmd(`led ${n} ${on?0:1}`); w.append(le); }
+    B.append(w);
+  });
+  $('#encv').textContent = s.enc; $('#knob').style.transform = `rotate(${s.enc*18}deg)`; $('#knob').className='knob'+(s.encsw?' on':'');
+  $('#encst').textContent = s.pins.enc_a==null ? '(sin mapear)' : `A=${s.pins.enc_a} B=${s.pins.enc_b} SW=${s.pins.enc_sw}`;
+  // expansores
+  const E = $('#exp'); E.innerHTML='';
+  for(const a of Object.keys(s.x).sort()){
+    const [v, sh] = s.x[a]; const row = el('div','bits'); row.append(el('b','',a));
+    for(let b=7;b>=0;b--){
+      const isBtn = parseInt(a)==s.cfg.btn_addr && s.cfg.btn_bits.includes(b);
+      const L = leds.find(l=>l[0]==parseInt(a)&&l[1]==b);
+      const hi=(v>>b)&1, drv=!((sh>>b)&1);
+      const e = el('div','bit'+(hi?' hi':'')+(drv?' drv':'')+(isBtn?' tag':''), `${hi}<small>${isBtn?names[s.cfg.btn_bits.indexOf(b)]:(L?'LED '+L[2]:'P'+b)}</small>`);
+      if(!isBtn) e.onclick=()=>cmd(`xbit ${a} ${b} ${drv?1:0}`);
+      row.append(e);
+    }
+    row.append(el('span','hint', v<0?'sin respuesta':'0b'+v.toString(2).padStart(8,'0')));
+    E.append(row);
+  }
+  E.append(el('div','hint','0x24 = lector NFC PN532 (prueba: <code>nfc read</code> con una tarjeta cerca)'));
+  // gpio
+  const inv = {}; for(const [k,v] of Object.entries(s.pins)) if(v!=null) inv[v]=k;
+  const G = $('#gpio'); G.innerHTML='';
+  for(const n of ALL){
+    const m = s.gpio[n], o = s.outs[n]; let cls='pin', f='';
+    if(inv[n]!==undefined){ cls+=' map'; f=inv[n]; }
+    else if(n==19||n==20){ cls+=' res'; f=RES[n]; }
+    else if(o!==undefined){ cls+=' out'+o; f='SALIDA '+o; }
+    else if(m){ cls+=m[0]?' hi':' lo'; f=(RES[n]?RES[n]+' · ':'')+'cambios '+m[1];
+      if(last[n]!==undefined && last[n]!==m[1]) cls+=' flash'; last[n]=m[1]; }
+    const e = el('div',cls,`<div class="n">GPIO ${n}</div><div class="f">${f}</div>`);
+    if(inv[n]===undefined && n!=19 && n!=20 && !(n in RES))
+      e.onclick=()=>cmd(o===undefined?`gpio ${n} 1`:(o==1?`gpio ${n} 0`:`gpio ${n} up`));
+    G.append(e);
+  }
+  // progreso
+  const T = $('#prog tbody'); T.innerHTML='';
+  for(const p of d.progreso){ const tr=el('tr'); const cl = p.estado.startsWith('ok')?'ok':(p.estado.startsWith('falla')?'falla':'pend');
+    tr.innerHTML=`<td><b>${p.nombre}</b></td><td><code>${p.pines}</code></td><td><span class="st ${cl}">${p.estado}</span></td><td class="hint">${p.nota||''}</td>`; T.append(tr); }
+  // log
+  const Lg = $('#log');
+  for(const l of d.log){ since=l[0]; const e=el('div',l[2]); e.innerHTML=`<span class="t">${l[1]}</span> `; e.append(document.createTextNode(l[3])); Lg.append(e); }
+  if(d.log.length) Lg.scrollTop = Lg.scrollHeight;
+  if(!rulesLoaded || (!rulesDirty && document.activeElement!==$('#rules'))){ $('#rules').value=d.reglas; rulesLoaded=true; }
+}
+async function tick(){ try{ const r=await fetch('/state?since='+since); render(await r.json()); }catch(e){ $('#link').className='pill off'; $('#link').textContent='monitor detenido'; } setTimeout(tick, 150); }
+$('#go').onclick=()=>{ const c=$('#cmd').value.trim(); if(c){ cmd(c); $('#cmd').value=''; } };
+$('#cmd').onkeydown=e=>{ if(e.key==='Enter') $('#go').click(); };
+$('#rules').oninput=()=>{ rulesDirty=true; $('#rst').textContent='sin guardar'; };
+$('#saver').onclick=async()=>{ await fetch('/reglas',{method:'POST',body:$('#rules').value}); rulesDirty=false; $('#rst').textContent='guardado'; };
+for(const q of ['all','tone 880 300','play Yes.wav','echo 3','looptest','nfc read','sd','wifi scan','ble scan','map','help']){ const b=el('button','',q); b.onclick=()=>cmd(q); $('#quick').append(b); }
+
+// ---------------------------------------------------------------- micrófono en vivo
+let micOn=false, micH=[];
+$('#micb').onclick=async()=>{ micOn=!micOn; await cmd('miclive '+(micOn?1:0)); $('#micb').textContent=micOn?'Detener nivel en vivo':'Activar nivel en vivo'; };
+function drawMic(s){
+  if(!s.mic) return; micH.push(s.mic[0]); if(micH.length>150) micH.shift();
+  $('#micv').textContent='pico '+s.mic[0]+' · media '+s.mic[1];
+  drawBars();
+}
+function drawBars(){
+  const c=$('#micc'), g=c.getContext('2d'); g.clearRect(0,0,c.width,c.height);
+  micH.forEach((v,i)=>{ const hh=Math.min(1,Math.sqrt(v/32767))*c.height; g.fillStyle=v>20000?'#ef5b5b':'#3ecf8e'; g.fillRect(i*4,(c.height-hh)/2,3,Math.max(1,hh)); });
+}
+async function grabar(){ $('#micv').textContent='grabando 4 s… habla ahora'; await cmd('rec 4 /sd/rec.wav'); const a=$('#aud'); a.style.display='block'; a.src='/bajar?name=rec.wav&t='+Date.now(); $('#micv').textContent='descargando grabación…'; a.oncanplay=()=>{ $('#micv').textContent='listo'; a.play(); }; archivos(); }
+// ---------------------------------------------------------------- NFC y láser
+let laserOn=false;
+$('#nfcp').onclick=()=>cmd('nfc poll '+((S.nfc&&S.nfc.poll)?0:1));
+$('#laserb').onclick=async()=>{ laserOn=!laserOn; await cmd('laser '+(laserOn?1:0)); $('#laserb').textContent='Láser: '+(laserOn?'apagar':'encender'); };
+function nfcw(){ const t=$('#nfctxt').value.trim(); if(t) cmd((/^https?:/.test(t)?'nfc url ':'nfc write ')+t); }
+function nfcInfo(s){ const n=s.nfc||{}, b=$('#nfcbox'); $('#nfcp').textContent=n.poll?'Detener detección en vivo':'Activar detección en vivo';
+  if(!n.poll){ b.style.borderColor='var(--line)'; $('#nfcst').textContent='Detección en vivo apagada'; $('#nfctipo').textContent='Actívala y acerca una tarjeta, llavero o el teléfono al lector.'; }
+  else if(n.uid){ b.style.borderColor='var(--ok)'; $('#nfcst').innerHTML='Tarjeta presente · UID <code>'+n.uid+'</code>'; $('#nfctipo').textContent=n.tipo||''; }
+  else { b.style.borderColor='var(--acc)'; $('#nfcst').textContent='Esperando tarjeta…'; $('#nfctipo').textContent='Acerca una tarjeta al lector.'; } }
+// ---------------------------------------------------------------- streaming en vivo por Wi-Fi
+let live=null;
+function liveInfo(s){
+  const u=s.ip?`http://${s.ip}:8080/mic.wav`:null;
+  $('#liveurl').innerHTML = u ? `Stream ${s.stream?'activo':'apagado'}: <code>${u}</code> — desde otra computadora de la red: <code>ffplay -nodisp -fflags nobuffer ${u}</code> (o ábrelo en VLC / el navegador). Un oyente a la vez.` : 'La placa aún no está en el Wi-Fi (comando <code>wifi &lt;red&gt; &lt;clave&gt;</code>).';
+}
+async function liveStop(){ if(live){ live.ac.abort(); try{ await live.ctx.close(); }catch(e){} live=null; } $('#liveb').textContent='🔊 Escuchar en vivo (Wi-Fi)'; }
+$('#liveb').onclick=async()=>{
+  if(live) return liveStop();
+  if(!S.stream) await cmd('stream 1');
+  for(let k=0;k<20 && !(S.ip&&S.stream);k++) await sleep(150);
+  if(!S.ip){ $('#livest').textContent='la placa no tiene Wi-Fi'; return; }
+  const ctx=new AudioContext({sampleRate:16000}), ac=new AbortController(); live={ctx,ac};
+  $('#liveb').textContent='■ Detener'; $('#livest').textContent='conectando…';
+  try{
+    const r=await fetch(`http://${S.ip}:8080/mic.wav`,{signal:ac.signal}); const rd=r.body.getReader();
+    let skip=44, left=new Uint8Array(0), t=0, total=0;
+    for(;;){ const {value,done}=await rd.read(); if(done) break;
+      let b=value; if(skip){ const k=Math.min(skip,b.length); b=b.subarray(k); skip-=k; }
+      const buf=new Uint8Array(left.length+b.length); buf.set(left); buf.set(b,left.length);
+      const n=buf.length>>1; left=buf.slice(n*2); if(!n) continue;
+      const dv=new DataView(buf.buffer,0,n*2), ab=ctx.createBuffer(1,n,16000), ch=ab.getChannelData(0); let pk=0;
+      for(let i=0;i<n;i++){ const v=dv.getInt16(i*2,true); ch[i]=v/32768; const a=v<0?-v:v; if(a>pk) pk=a; }
+      const src=ctx.createBufferSource(); src.buffer=ab; src.connect(ctx.destination);
+      const now=ctx.currentTime; if(t<now+0.02 || t>now+0.5) t=now+0.1;
+      src.start(t); t+=n/16000; total+=n;
+      micH.push(pk); if(micH.length>150) micH.shift(); drawBars();
+      $('#livest').textContent=`en vivo · ${(total/16000).toFixed(0)} s · retardo ≈ ${Math.round((t-now)*1000)} ms · pico ${pk}`;
+    }
+  }catch(e){ if(e.name!=='AbortError') $('#livest').textContent='stream cortado: '+e.message; }
+  liveStop();
+};
+// ---------------------------------------------------------------- archivos
+async function archivos(){
+  const d=await (await fetch('/archivos')).json(); const T=$('#files tbody'); T.innerHTML='';
+  for(const [n,sz,dir] of d.archivos){ if(dir) continue; const tr=el('tr'); const q=encodeURIComponent(n);
+    tr.innerHTML=`<td>${n}</td><td class="hint">${(sz/1024).toFixed(1)} KB</td><td></td>`; const td=tr.lastChild;
+    if(/\.wav$/i.test(n)){ const b=el('button','','▶ parlante'); b.onclick=()=>cmd('play '+n.replaceAll(' ','%20')); td.append(b,' '); }
+    const dl=el('button','','bajar'); dl.onclick=()=>{ location.href='/bajar?name='+q; }; td.append(dl,' ');
+    const rm=el('button','','borrar'); rm.onclick=async()=>{ if(confirm('¿Borrar '+n+' de la SD?')){ await cmd('rm '+n.replaceAll(' ','%20')); archivos(); } }; td.append(rm);
+    T.append(tr); }
+}
+async function subir(){ for(const f of $('#up').files){ $('#upst').textContent='enviando '+f.name+'…'; const r=await fetch('/subir?name='+encodeURIComponent(f.name),{method:'POST',body:f}); $('#upst').textContent=(r.ok?'enviado ':'falló ')+f.name; } archivos(); }
+// ---------------------------------------------------------------- asistente
+let S={}, wstop=false, wbusy=false, wclick=null, pressSeq=0, seenSeq=0, pressIdx=0;   // las pulsaciones se cuentan siempre, aunque caigan entre dos pasos
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+function say(msg, small, sw, color, opts){
+  $('#wmsg').innerHTML=msg+(small?`<small>${small}</small>`:''); const w=$('#wsw'); w.textContent=sw||''; w.style.background=color||'#232a35'; w.style.color=color?'#000':'#8a94a6';
+  const O=$('#wopts'); O.innerHTML=''; wclick=null; for(const o of (opts||[])){ const b=el('button','',o); b.onclick=()=>{ wclick=o; }; O.append(b); }
+}
+// espera: pulsación de botón físico (índice), clic en opción (texto) o tiempo agotado (null)
+async function waitEv(ms){
+  const t0=Date.now();
+  while(Date.now()-t0<ms){ if(wstop) throw 'cancelado'; if(wclick){ const c=wclick; wclick=null; return c; }
+    if(pressSeq!==seenSeq){ seenSeq=pressSeq; return pressIdx; } await sleep(30); }
+  return null;
+}
+async function wiz(fn){ if(wbusy) return; wbusy=true; wstop=false; seenSeq=pressSeq; try{ await fn(); }catch(e){ say('Asistente detenido.', String(e), '■'); } wbusy=false; }
+const colorList=()=>$('#colores').value.split(',').map(x=>x.trim().toLowerCase()).filter(Boolean);
+
+async function wColores(){
+  const cols=colorList(), n=S.cfg.btn_bits.length, names=Array(n).fill(null);
+  for(const c of cols.slice(0,n)){
+    for(;;){ say(`Pulsa el botón <b>${c.toUpperCase()}</b>`, 'Tienes 30 segundos. Si no existe ese color, clic en Saltar.', c[0].toUpperCase(), CSS[c], ['Saltar']);
+      const r=await waitEv(30000); if(r===null||r==='Saltar') break;
+      if(names[r]){ say(`Ese botón ya lo marcaste como ${names[r]}.`, 'Probemos de nuevo…', '!', '#f0b429'); await sleep(1500); continue; }
+      names[r]=c; say(`Anotado: ${c}`, `es el bit ${S.cfg.btn_bits[r]} del expansor`, '✓', CSS[c]); await sleep(900); break; }
+  }
+  names.forEach((x,i)=>{ if(!x) names[i]='b'+(i+1); });
+  await cmd('names '+names.join(' ')); await cmd('save');
+  say('Colores de botones guardados: '+names.join(', '), 'Sigue con el paso 2 (LEDs).', '✓', '#3ecf8e');
+}
+async function wLeds(){
+  const ba=S.cfg.btn_addr, cand=[]; for(let b=0;b<8;b++) cand.push([0x22,b]); for(let b=0;b<8;b++) if(!S.cfg.btn_bits.includes(b)) cand.push([ba,b]);
+  const leds=[]; let laser=null;
+  for(const [a,b] of cand){
+    await cmd(`xbit 0x${a.toString(16)} ${b} 0`);
+    say(`¿Se encendió alguna luz?`, `Estoy activando la salida 0x${a.toString(16)} · P${b}. Si se prendió un LED, <b>pulsa el botón físico de ese mismo color</b>. Si fue el láser, clic en «Es el láser». Si nada cambió, «Nada» (o espera 7 s).`, 'P'+b, '#f5d547', ['Nada','Es el láser','Se encendió otra cosa']);
+    const r=await waitEv(7000);
+    await cmd(`xbit 0x${a.toString(16)} ${b} 1`);
+    if(typeof r==='number'){ leds.push([a,b,S.cfg.btn_names[r]]); say(`LED ${S.cfg.btn_names[r]} anotado`, '', '✓', CSS[S.cfg.btn_names[r]]); await sleep(700); }
+    else if(r==='Es el láser'){ laser=[a,b]; }
+    else if(r==='Se encendió otra cosa'){ await cmd(`cfg nota_${a}_${b} "algo se enciende"`); }
+  }
+  await cmd('cfg leds '+JSON.stringify(leds)); if(laser) await cmd('cfg laser_x '+JSON.stringify(laser)); await cmd('save');
+  say(leds.length?`LEDs guardados: ${leds.map(l=>l[2]).join(', ')}`:'Ninguna salida de los expansores encendió un LED.', leds.length?'Ahora los puntos bajo cada botón encienden su LED.':'Entonces los LEDs no cuelgan de los expansores como salidas activas en bajo; prueba el paso 4, que recorre los GPIO.', leds.length?'✓':'∅', leds.length?'#3ecf8e':'#f0b429');
+}
+function snap(){ const o={}; for(const [n,m] of Object.entries(S.gpio)) o['gpio '+n]=m[1]; for(const [a,x] of Object.entries(S.x)) x[2].forEach((c,b)=>{ if(!(parseInt(a)==S.cfg.btn_addr&&S.cfg.btn_bits.includes(b))) o[`exp ${a} P${b}`]=c; }); return o; }
+async function measure(msg, small, secs, color){ const a=snap(); for(let t=secs;t>0;t--){ if(wstop) throw 'cancelado'; say(msg, small, t, color); await sleep(1000); } const b=snap(), d={}; for(const k in b) d[k]=b[k]-(a[k]||0); return d; }
+async function wEncoder(){
+  for(const k of ['enc_a','enc_b','enc_sw']) if(S.pins[k]!=null) await cmd(`set ${k} none`);
+  await sleep(400);
+  const idle=await measure('No toques nada…', 'Mido 3 segundos de reposo para descartar pines ruidosos.', 3);
+  const noisy=new Set(Object.keys(idle).filter(k=>idle[k]>0));
+  say('Prepárate para <b>girar la perilla</b>', 'Cuando aparezca la cuenta, gírala sin parar hacia un lado y otro.', '↻', '#5aa9ff'); await sleep(2500);
+  const rot=await measure('¡GIRA LA PERILLA AHORA!', 'Sigue girando hasta que la cuenta llegue a cero.', 6, '#5aa9ff');
+  const top=Object.entries(rot).filter(([k,v])=>v>=3&&!noisy.has(k)).sort((x,y)=>y[1]-x[1]);
+  if(top.length<2){ say('No detecté el giro en ningún pin.', 'Vi: '+JSON.stringify(Object.fromEntries(Object.entries(rot).filter(([k,v])=>v>0)))+'. Puede que el encoder no tenga alimentación/común o esté en un pin reservado.', '∅', '#f0b429'); return; }
+  const [A,B]=[top[0][0],top[1][0]];
+  say('Ahora <b>PRESIONA la perilla</b> varias veces (sin girar)', `Giro detectado en ${A} y ${B}.`, '⇩', '#a78bfa'); await sleep(2000);
+  const pr=await measure('¡PRESIONA LA PERILLA varias veces!', 'Sin girarla.', 5, '#a78bfa');
+  const sw=Object.entries(pr).filter(([k,v])=>v>=2&&!noisy.has(k)&&k!==A&&k!==B).sort((x,y)=>y[1]-x[1])[0];
+  if(A.startsWith('gpio')&&B.startsWith('gpio')){
+    await cmd('set enc_a '+A.split(' ')[1]); await cmd('set enc_b '+B.split(' ')[1]);
+    if(sw&&sw[0].startsWith('gpio')) await cmd('set enc_sw '+sw[0].split(' ')[1]);
+    await cmd('enc 0'); await cmd('save');
+    say(`Encoder guardado: A=${A}, B=${B}, pulsador=${sw?sw[0]:'no detectado'}`, 'Gíralo: el contador y la perilla de abajo deben moverse.', '✓', '#3ecf8e');
+  } else say(`El encoder está en el expansor: ${A}, ${B}${sw?', pulsador '+sw[0]:''}`, 'Anotado; avísale a Claude para que lo lea desde el expansor.', '✓', '#3ecf8e');
+  await cmd(`cfg enc_visto ${JSON.stringify([A,B,sw?sw[0]:null])}`); await cmd('save');
+}
+async function wLaser(){
+  const skip=new Set([0,19,20,43,44,45,46]); const inv=new Set(Object.values(S.pins).filter(v=>v!=null));
+  const cand=ALL.filter(n=>!skip.has(n)&&!inv.has(n));
+  for(const level of [1,0]){
+    let prevPin=null;
+    for(const n of cand){
+      await cmd(`gpio ${n} ${level}`);
+      say(`¿Ves el láser (o algún LED) encendido?`, `Probando GPIO ${n} en ${level}. <b>Pulsa cualquier botón físico</b> o «¡AHORA!» en cuanto veas luz.`, n, '#ef5b5b', ['¡AHORA!']);
+      const r=await waitEv(1400);
+      if(r!==null){
+        say(`¿Sigue encendido ahora mismo?`, `Mantengo GPIO ${n} en ${level}.`, n, '#ef5b5b', ['Sí, es el láser','Sí, pero es un LED','No, ya se apagó']);
+        let c=await waitEv(20000); let pin=n;
+        if(c==='No, ya se apagó' && prevPin!==null){ await cmd(`gpio ${n} up`); await cmd(`gpio ${prevPin} ${level}`); pin=prevPin;
+          say(`¿Y ahora?`, `Probando el anterior: GPIO ${pin}.`, pin, '#ef5b5b', ['Sí, es el láser','Sí, pero es un LED','No']); c=await waitEv(20000); }
+        await cmd(`gpio ${pin} up`);
+        if(c==='Sí, es el láser'){ await cmd('set laser '+pin); await cmd('cfg laser_active '+level); await cmd('save'); say(`Láser guardado en GPIO ${pin}`, 'Prueba con los comandos <code>laser 1</code> y <code>laser 0</code>.', '✓', '#3ecf8e'); return; }
+        if(c==='Sí, pero es un LED'){ await cmd(`cfg led_gpio_${pin} ${level}`); await cmd('save'); }
+      } else await cmd(`gpio ${n} up`);
+      prevPin=n;
+    }
+  }
+  say('Recorrí todos los GPIO libres y no marcaste ninguno.', 'Si el láser no enciende con ningún pin, puede faltarle alimentación o estar en un pin reservado.', '∅', '#f0b429');
+}
+archivos();
+tick();
+</script>
+</body>
+</html>

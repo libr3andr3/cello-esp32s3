@@ -1,0 +1,86 @@
+[
+ {
+  "nombre": "Bus I2C",
+  "pines": "SCL=48 SDA=47",
+  "estado": "ok",
+  "nota": "3 chips: 0x20, 0x22 (expansores tipo PCF8574), 0x24 (NFC)"
+ },
+ {
+  "nombre": "Botones (4)",
+  "pines": "expansor 0x20 bits 1-4",
+  "estado": "ok",
+  "nota": "bit 1 rojo, bit 2 amarillo, bit 3 verde, bit 4 azul (calibrado por ti)"
+ },
+ {
+  "nombre": "LEDs (4)",
+  "pines": "expansor 0x22 bits 1-4 (activos en bajo)",
+  "estado": "ok (orden por confirmar)",
+  "nota": "algo enciende en esos 4 bits; supongo el mismo orden de colores que los botones"
+ },
+ {
+  "nombre": "Tarjeta SD (SPI)",
+  "pines": "CS=4 SCK=6 MOSI=5 MISO=7",
+  "estado": "ok",
+  "nota": "16 GB, lectura/escritura bien, WAV de frases presentes"
+ },
+ {
+  "nombre": "Micrófono I2S",
+  "pines": "SCK=3 WS=8 SD=46",
+  "estado": "ok",
+  "nota": "canal izquierdo"
+ },
+ {
+  "nombre": "Micrófono en vivo (Wi-Fi)",
+  "pines": "http://<ip-de-la-placa>:8080/mic.wav",
+  "estado": "ok",
+  "nota": "WAV sin fin 16 kHz mono; probado desde el portátil y el T460"
+ },
+ {
+  "nombre": "Parlante (MAX98357)",
+  "pines": "BCLK=16 LRC=17 DIN=15",
+  "estado": "ok",
+  "nota": "verificado con el micrófono (tono 500/1000/2000 Hz)"
+ },
+ {
+  "nombre": "NFC PN532",
+  "pines": "I2C 0x24",
+  "estado": "ok",
+  "nota": "lector responde; detección en vivo, leer/volcar/grabar NDEF, comandos crudos. Falta probar con una tarjeta real"
+ },
+ {
+  "nombre": "Wi-Fi",
+  "pines": "interno",
+  "estado": "ok",
+  "nota": "conecta a la red configurada con `wifi <red> <clave>`; queda guardada en la placa"
+ },
+ {
+  "nombre": "Bluetooth LE",
+  "pines": "interno",
+  "estado": "ok",
+  "nota": "escaneo bien"
+ },
+ {
+  "nombre": "Pantalla SPI",
+  "pines": "¿35-38, 41, 42?",
+  "estado": "pendiente",
+  "nota": "no enciende (¿quemada?); se deja para el final con lcdfind"
+ },
+ {
+  "nombre": "Encoder rotatorio",
+  "pines": "A=42 B=41 pulsador=40",
+  "estado": "ok",
+  "nota": "detectado en tu prueba de giro; contador en vivo"
+ },
+ {
+  "nombre": "Láser",
+  "pines": "GPIO 13 (activo en alto)",
+  "estado": "ok",
+  "nota": "confirmado por ti; botón en el panel NFC y láser, o laser 1 / laser 0"
+ },
+ {
+  "nombre": "LED RGB de la placa",
+  "pines": "GPIO 48 (compartido con I2C SCL)",
+  "estado": "ok (aviso)",
+  "nota": "cambia de color solo por el tráfico I2C; es normal"
+ }
+]

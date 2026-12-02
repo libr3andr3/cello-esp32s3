@@ -1,0 +1,10 @@
+# Privado o local: nunca al repositorio
+.wifi_psk
+backup/
+fw/
+wa-data/
+puente/
+llamada*
+monitor.log
+__pycache__/
+*.pyc

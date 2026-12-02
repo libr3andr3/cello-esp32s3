@@ -1,0 +1,22 @@
+#!/bin/bash
+# Uso: ./cello <comando>   |   ./cello (interactivo)   |   ./cello --subir   |   ./cello --monitor
+cd "$(dirname "$0")"
+PORT=${CELLO_PORT:-/dev/ttyACM0}
+URL=http://127.0.0.1:${CELLO_HTTP:-8765}
+[ -w "$PORT" ] || sudo -n setfacl -m u:$USER:rw "$PORT" 2>/dev/null
+vivo() { curl -s -m 1 -o /dev/null "$URL/state"; }
+case "$1" in
+  --monitor)   # arranca el monitor web (si no está ya) y abre el navegador
+    vivo || { setsid nohup uv run -q --with pyserial python3 server.py > monitor.log 2>&1 & sleep 2; }
+    echo "Monitor: $URL"; command -v xdg-open >/dev/null && xdg-open "$URL" >/dev/null 2>&1 & exit ;;
+  --parar) pkill -f "[p]ython3 server.py"; exit ;;
+  --subir)
+    vivo && curl -s -m 5 -X POST -d 40 "$URL/liberar" >/dev/null
+    uvx mpremote connect "$PORT" cp device/cello.py :cello.py + cp device/main.py :main.py + reset
+    sleep 3; vivo && curl -s -m 5 -X POST "$URL/retomar" >/dev/null; exit ;;
+esac
+if [ $# -gt 0 ] && vivo; then   # con el monitor activo, los comandos pasan por él
+  curl -s -m ${CELLO_TIMEOUT:-150} -X POST -H 'X-Who: claude' --data-binary "$*" "$URL/cmd" | python3 -c 'import sys,json; d=json.load(sys.stdin); print("\n".join(d["out"])); sys.exit(0 if d["ok"] else 1)'
+else
+  exec uv run -q --with pyserial python3 host.py "$@"
+fi

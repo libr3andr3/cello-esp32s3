@@ -1,0 +1,6 @@
+# Reglas: <disparador>: <comando>[; <comando>...]
+# Disparadores: nombre de botón (rojo, verde...), nombre- (al soltar), enc+, enc-, encsw, gpioN, nfc, nfc:<uid>, nfc-
+rojo: tone 660 120
+amarillo: tone 880 120
+verde: tone 990 120
+azul: play Yes.wav
